@@ -102,3 +102,23 @@ def test_reasoning_block_mixed_timestamp_types():
     block = convert_claude._format_reasoning_block(part)
     assert 'duration="5"' in block
 
+
+
+def test_file_only_message_is_kept_with_attachment_note():
+    # A turn that is only "here's a file" has no text block, so it used to be
+    # dropped by _parse_message_list's `if not text: continue`. Attachment
+    # metadata is now recorded as a bracketed note so the turn survives.
+    msgs = [
+        {
+            "sender": "human",
+            "text": "",
+            "attachments": [{"file_name": "notes.pdf"}],
+            "files": [{"file_name": "data.csv"}],
+            "created_at": "2026-01-01T00:00:00Z",
+        }
+    ]
+    parsed = convert_claude._parse_message_list(msgs, 0.0)
+    assert len(parsed) == 1
+    _role, text, _ts = parsed[0]
+    assert "[Attached: notes.pdf]" in text
+    assert "[Referenced file: data.csv]" in text
