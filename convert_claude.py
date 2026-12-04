@@ -200,6 +200,28 @@ def _normalize_role(raw_role: Any, index: int) -> str:
     return "assistant" if index % 2 else "user"
 
 
+def _format_attachment_note(items: Any, label: str) -> str:
+    """A bracketed marker naming attached/referenced files.
+
+    Claude's export carries attachment metadata, not the file's bytes, so
+    this cannot recover the content. It only records that something was
+    there, so a turn that is just "here's a file" with no caption is not
+    dropped by the empty-text check in _parse_message_list.
+    """
+    if not isinstance(items, list):
+        return ""
+    names = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("file_name") or item.get("name") or item.get("id")
+        if name:
+            names.append(sanitize_text(str(name)))
+    if not names:
+        return ""
+    return f"[{label}: " + ", ".join(names) + "]"
+
+
 def _parse_message_list(msgs: list[Any], default_ts: float) -> List[Tuple[str, str, float]]:
     parsed: List[Tuple[str, str, float]] = []
     for idx, msg in enumerate(msgs):
@@ -210,6 +232,16 @@ def _parse_message_list(msgs: list[Any], default_ts: float) -> List[Tuple[str, s
             text = _content_to_text(msg["content"])
         if not text:
             text = sanitize_text(msg.get("text"))
+        extra = "\n\n".join(
+            note
+            for note in (
+                _format_attachment_note(msg.get("attachments"), "Attached"),
+                _format_attachment_note(msg.get("files"), "Referenced file"),
+            )
+            if note
+        )
+        if extra:
+            text = f"{text}\n\n{extra}" if text else extra
         if not text:
             continue
         raw_role = msg.get("role") or msg.get("sender")
